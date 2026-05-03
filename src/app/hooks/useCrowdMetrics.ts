@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { crowdApi, LatestMetrics, Prediction15, HealthStatus } from '../services/crowdApi';
 
-const POLL_MS = 4000; // poll every 4 seconds
+const POLL_MS = 500; // poll every 500ms
 
 interface CrowdState {
   latest:     LatestMetrics | null;

@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import { Video, Users, Activity, Maximize2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCrowdMetrics } from '../../hooks/useCrowdMetrics';
-import { crowdApi } from '../../services/crowdApi';
 
 interface CameraFeed {
   id: number;
@@ -58,9 +57,9 @@ function CameraCard({ feed, liveSrc = '' }: { feed: CameraFeed; liveSrc?: string
         </div>
       </div>
 
-      <div className={`bg-gray-900 rounded-lg mb-3 flex items-center justify-center relative overflow-hidden ${liveSrc ? 'h-[480px]' : 'h-48'}`}>
+      <div className={`bg-gray-900 rounded-lg mb-3 relative overflow-hidden ${liveSrc ? '' : 'h-48 flex items-center justify-center'}`}>
         {liveSrc ? (
-          <img src={liveSrc} alt="Live feed" className="w-full h-full object-cover" />
+          <img src={liveSrc} alt="Live feed" className="w-full h-auto block" />
         ) : (
           <>
             <div className="absolute inset-0 bg-gradient-to-br from-gray-800 to-gray-900 opacity-50"></div>
@@ -100,18 +99,7 @@ function CameraCard({ feed, liveSrc = '' }: { feed: CameraFeed; liveSrc?: string
 export function LiveSurveillance() {
   const { latest, connected } = useCrowdMetrics();
   const [feeds, setFeeds] = useState<CameraFeed[]>(staticFeeds);
-  const [streamSrc, setStreamSrc] = useState<string>('');
-
-  // Poll annotated frame every 1 s
-  useEffect(() => {
-    const fetchFrame = async () => {
-      const data = await crowdApi.getStreamFrame();
-      if (data?.frame) setStreamSrc(`data:image/jpeg;base64,${data.frame}`);
-    };
-    fetchFrame();
-    const id = setInterval(fetchFrame, 500);
-    return () => clearInterval(id);
-  }, []);
+  const streamSrc = 'http://localhost:8000/api/v1/stream/mjpeg';
 
   // Slot 0 (id=1) is the AI-powered live camera card
   const liveCard: CameraFeed = {
