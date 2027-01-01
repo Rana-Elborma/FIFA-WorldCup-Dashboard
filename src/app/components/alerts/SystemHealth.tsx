@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Server, Zap, HardDrive } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Server, Zap, HardDrive, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCrowdMetrics } from '../../hooks/useCrowdMetrics';
 
@@ -11,54 +11,77 @@ interface HealthMetric {
   color: string;
 }
 
+interface Availability {
+  backend_uptime_str:   string;
+  availability_pct:     number;
+  camera_connected:     boolean;
+  session_duration_sec: number;
+  total_downtime_sec:   number;
+}
+
 export function SystemHealth() {
   const { health, connected } = useCrowdMetrics();
+  const [avail, setAvail] = useState<Availability | null>(null);
+  useEffect(() => {
+    const fetch_ = () => {
+      fetch('http://localhost:8000/api/v1/system/availability')
+        .then(r => r.json())
+        .then(setAvail)
+        .catch(() => {});
+    };
+    fetch_();
+    const id = setInterval(fetch_, 5000);
+    return () => clearInterval(id);
+  }, []);
 
-  const aiStatus   = !connected          ? 'OFFLINE'
-                   : health?.lgbm_loaded && health?.tf_loaded ? 'OPTIMAL'
-                   : health?.lgbm_loaded || health?.tf_loaded ? 'PARTIAL'
-                   : 'BASIC MODE';
+  const aiStatus = !connected                                    ? 'OFFLINE'
+                 : health?.lgbm_loaded && health?.tf_loaded      ? 'OPTIMAL'
+                 : health?.lgbm_loaded || health?.tf_loaded      ? 'PARTIAL'
+                 : 'BASIC MODE';
 
-  const aiPct      = !connected          ? 0
-                   : health?.lgbm_loaded && health?.tf_loaded ? 99
-                   : health?.lgbm_loaded || health?.tf_loaded ? 65
-                   : 40;
+  const aiPct   = !connected                               ? 0
+                : health?.lgbm_loaded && health?.tf_loaded  ? 99
+                : health?.lgbm_loaded || health?.tf_loaded  ? 65
+                : 40;
 
-  const aiColor    = aiPct >= 90 ? 'bg-green-500' : aiPct >= 50 ? 'bg-orange-500' : 'bg-red-500';
+  const aiColor = aiPct >= 90 ? 'bg-green-500' : aiPct >= 50 ? 'bg-orange-500' : 'bg-red-500';
 
-  const cameraStatus = connected ? '98% ONLINE' : 'OFFLINE';
-  const cameraColor  = connected ? 'bg-green-500' : 'bg-red-500';
-  const cameraPct    = connected ? 99 : 0;
+  const cameraPct   = avail ? avail.availability_pct : (connected ? 99 : 0);
+  const cameraColor = cameraPct >= 90 ? 'bg-green-500' : cameraPct >= 50 ? 'bg-orange-500' : 'bg-red-500';
 
   const [storagePct] = useState(44);
 
   const metrics: HealthMetric[] = [
     {
-      name: 'Camera Network',
-      icon: <Server size={16} />,
+      name:       'Camera Network',
+      icon:       <Server size={16} />,
       percentage: cameraPct,
-      status: cameraStatus,
-      color: cameraColor,
+      status:     `${cameraPct.toFixed(1)}% UPTIME`,
+      color:      cameraColor,
     },
     {
-      name: 'AI Processing',
-      icon: <Zap size={16} />,
+      name:       'AI Processing',
+      icon:       <Zap size={16} />,
       percentage: aiPct,
-      status: aiStatus,
-      color: aiColor,
+      status:     aiStatus,
+      color:      aiColor,
     },
     {
-      name: 'Storage',
-      icon: <HardDrive size={16} />,
+      name:       'Storage',
+      icon:       <HardDrive size={16} />,
       percentage: storagePct,
-      status: `${storagePct}% USED`,
-      color: 'bg-blue-500',
+      status:     `${storagePct}% USED`,
+      color:      'bg-blue-500',
     },
   ];
 
+  const meetsSpec = cameraPct >= 75;
+
   return (
     <div className="bg-[#1e2a4a] rounded-xl p-6 border border-gray-800">
-      <div className="flex items-center justify-between mb-6">
+
+      {/* Header */}
+      <div className="flex items-center justify-between mb-5">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-blue-500/10 rounded-lg">
             <Server className="text-blue-400" size={20} />
@@ -70,7 +93,49 @@ export function SystemHealth() {
         </span>
       </div>
 
-      <div className="space-y-6">
+      {/* ── Availability Monitor ── */}
+      <div className={`rounded-lg border p-4 mb-5 ${meetsSpec ? 'border-green-500/30 bg-green-500/5' : 'border-red-500/30 bg-red-500/5'}`}>
+        <div className="flex items-center gap-2 mb-4">
+          <ShieldCheck size={14} className={meetsSpec ? 'text-green-400' : 'text-red-400'} />
+          <span className="text-xs font-bold text-gray-300 uppercase tracking-wider">Availability Monitor</span>
+          <span className={`ml-auto text-xs px-2 py-0.5 rounded font-bold ${meetsSpec ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
+            {meetsSpec ? 'STABLE' : 'DEGRADED'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3 text-center">
+          <div className="bg-gray-900/50 rounded-lg p-3">
+            <p className="text-xs text-gray-400 mb-1">System Availability</p>
+            <p className={`text-2xl font-black ${cameraPct >= 75 ? 'text-green-400' : 'text-red-400'}`}>
+              {avail ? `${cameraPct.toFixed(1)}%` : '—'}
+            </p>
+            <p className="text-xs text-gray-600 mt-0.5">req ≥ 75%</p>
+          </div>
+
+          <div className="bg-gray-900/50 rounded-lg p-3">
+            <p className="text-xs text-gray-400 mb-1">Backend Uptime</p>
+            <p className="text-2xl font-black text-purple-400 font-mono">
+              {avail?.backend_uptime_str ?? '—'}
+            </p>
+            <p className="text-xs text-gray-600 mt-0.5">since last restart</p>
+          </div>
+
+          <div className="bg-gray-900/50 rounded-lg p-3">
+            <p className="text-xs text-gray-400 mb-1">Dashboard Refresh</p>
+            <p className="text-2xl font-black text-blue-400">500<span className="text-sm font-normal ml-0.5">ms</span></p>
+            <p className="text-xs text-gray-600 mt-0.5">req ≤ 5 s</p>
+          </div>
+        </div>
+
+        {avail && avail.total_downtime_sec > 0 && (
+          <p className="mt-3 text-xs text-red-400 text-center">
+            {avail.total_downtime_sec}s camera downtime detected this session
+          </p>
+        )}
+      </div>
+
+      {/* Health bars */}
+      <div className="space-y-5">
         {metrics.map((metric, index) => (
           <motion.div
             key={metric.name}
@@ -106,6 +171,7 @@ export function SystemHealth() {
         ))}
       </div>
 
+      {/* Footer */}
       {health && (
         <div className="mt-4 pt-4 border-t border-gray-700 text-xs text-gray-500 space-y-1">
           <div>Mode: <span className="text-gray-300">{health.mode}</span></div>

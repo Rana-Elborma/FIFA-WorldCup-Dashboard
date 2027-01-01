@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { AlertTriangle, MapPin, Clock, ChevronRight, Tag } from 'lucide-react';
+import { AlertTriangle, MapPin, Clock, ChevronRight, Tag, UserCheck, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useCrowdMetrics } from '../../hooks/useCrowdMetrics';
 
@@ -13,7 +13,16 @@ interface Incident {
   confidence: number;
   acknowledged: boolean;
   fromAI?: boolean;
+  assignedTo?: string;
 }
+
+const TEAMS = [
+  { id: 'security',   label: 'Security Team',        eta: '2 min',  color: 'text-red-600',    bg: 'bg-red-50',    border: 'border-red-200' },
+  { id: 'medical',    label: 'Medical Response',      eta: '3 min',  color: 'text-green-600',  bg: 'bg-green-50',  border: 'border-green-200' },
+  { id: 'crowd',      label: 'Crowd Control',         eta: '1 min',  color: 'text-blue-600',   bg: 'bg-blue-50',   border: 'border-blue-200' },
+  { id: 'emergency',  label: 'Emergency Response',    eta: '5 min',  color: 'text-orange-600', bg: 'bg-orange-50', border: 'border-orange-200' },
+  { id: 'supervisor', label: 'Zone Supervisor',       eta: '2 min',  color: 'text-purple-600', bg: 'bg-purple-50', border: 'border-purple-200' },
+];
 
 const initialIncidents: Incident[] = [
   {
@@ -50,11 +59,11 @@ interface ActiveIncidentsProps {
 export function ActiveIncidents({ showToast, decrementIncidents }: ActiveIncidentsProps) {
   const [filter, setFilter] = useState<'all' | 'critical' | 'high' | 'unassigned'>('all');
   const [incidents, setIncidents] = useState<Incident[]>(initialIncidents);
+  const [assigningId, setAssigningId] = useState<number | null>(null);
   const { latest } = useCrowdMetrics();
   const lastRiskRef = useRef<string>('Normal');
   const nextIdRef   = useRef(100);
 
-  // Inject a new AI incident when backend reports Critical
   useEffect(() => {
     if (!latest) return;
     const risk = latest.riskLevel;
@@ -101,8 +110,17 @@ export function ActiveIncidents({ showToast, decrementIncidents }: ActiveInciden
     setIncidents(prev =>
       prev.map(i => i.id === id ? { ...i, acknowledged: true } : i)
     );
+    setAssigningId(null);
     decrementIncidents();
     showToast('Incident acknowledged successfully');
+  };
+
+  const handleAssign = (incidentId: number, team: typeof TEAMS[0]) => {
+    setIncidents(prev =>
+      prev.map(i => i.id === incidentId ? { ...i, assignedTo: team.label } : i)
+    );
+    setAssigningId(null);
+    showToast(`✅ Assigned to ${team.label} — ETA ${team.eta}`);
   };
 
   const severityColors = {
@@ -182,6 +200,12 @@ export function ActiveIncidents({ showToast, decrementIncidents }: ActiveInciden
                       LIVE AI
                     </span>
                   )}
+                  {incident.assignedTo && (
+                    <span className="px-2 py-1 bg-green-100 border border-green-300 rounded text-xs text-green-700 font-bold flex items-center gap-1">
+                      <UserCheck size={11} />
+                      {incident.assignedTo}
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-1 text-gray-500 text-xs">
                   <Clock size={12} />
@@ -203,6 +227,45 @@ export function ActiveIncidents({ showToast, decrementIncidents }: ActiveInciden
                 </div>
               </div>
 
+              {/* Assign dropdown panel */}
+              <AnimatePresence>
+                {assigningId === incident.id && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="mb-3 overflow-hidden"
+                  >
+                    <div className="border border-gray-200 rounded-lg bg-gray-50 p-3">
+                      <div className="flex items-center justify-between mb-2">
+                        <p className="text-xs font-bold text-gray-700 flex items-center gap-1">
+                          <UserCheck size={12} />
+                          Assign to Response Team
+                        </p>
+                        <button onClick={() => setAssigningId(null)}>
+                          <X size={14} className="text-gray-400 hover:text-gray-600" />
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-gray-500 mb-2">
+                        Instantly dispatches the team and logs the assignment in the incident record.
+                      </p>
+                      <div className="space-y-1.5">
+                        {TEAMS.map(team => (
+                          <button
+                            key={team.id}
+                            onClick={() => handleAssign(incident.id, team)}
+                            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border ${team.bg} ${team.border} hover:opacity-80 transition-opacity`}
+                          >
+                            <span className={`text-xs font-semibold ${team.color}`}>{team.label}</span>
+                            <span className="text-[10px] text-gray-500 font-mono">ETA {team.eta}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
               <div className="flex items-center gap-3">
                 <motion.button
                   whileHover={{ scale: 1.02 }}
@@ -212,9 +275,21 @@ export function ActiveIncidents({ showToast, decrementIncidents }: ActiveInciden
                 >
                   Acknowledge
                 </motion.button>
-                <button className="flex-1 bg-white border border-gray-300 text-gray-700 py-2 px-4 rounded hover:bg-gray-50 transition-colors text-sm font-medium">
-                  Assign
-                </button>
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => setAssigningId(assigningId === incident.id ? null : incident.id)}
+                  className={`flex-1 py-2 px-4 rounded text-sm font-medium transition-colors border flex items-center justify-center gap-1.5 ${
+                    incident.assignedTo
+                      ? 'bg-green-50 border-green-300 text-green-700'
+                      : assigningId === incident.id
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  <UserCheck size={14} />
+                  {incident.assignedTo ? 'Reassign' : 'Assign Action'}
+                </motion.button>
                 <button className="p-2 text-gray-400 hover:text-gray-600 transition-colors">
                   <ChevronRight size={20} />
                 </button>

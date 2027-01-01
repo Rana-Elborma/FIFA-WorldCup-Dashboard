@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { StatCards } from './dashboard/StatCards';
 import { LiveSurveillance } from './dashboard/LiveSurveillance';
-import { DensityMap } from './dashboard/DensityMap';
 import { CrowdChart } from './dashboard/CrowdChart';
 import { HeatmapView } from './dashboard/HeatmapView';
 
@@ -25,7 +24,6 @@ export function Dashboard() {
         <CrowdChart />
         <HeatmapView />
       </div>
-      <DensityMap />
     </div>
   );
 }

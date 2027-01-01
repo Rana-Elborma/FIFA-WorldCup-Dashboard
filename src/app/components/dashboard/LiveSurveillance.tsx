@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Video, Users, Activity, Maximize2 } from 'lucide-react';
+import { Video, Users, Activity, Maximize2, WifiOff } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCrowdMetrics } from '../../hooks/useCrowdMetrics';
 
@@ -23,7 +23,7 @@ const staticFeeds: CameraFeed[] = [
   { id: 9, name: 'Exit Tunnel 4', location: 'North Exit',    status: 'Normal',   crowdCount: 142, peopleIcons: 2 },
 ];
 
-function CameraCard({ feed, liveSrc = '' }: { feed: CameraFeed; liveSrc?: string }) {
+function CameraCard({ feed, liveSrc = '', camOffline = false }: { feed: CameraFeed; liveSrc?: string; camOffline?: boolean }) {
   const statusColors = {
     Normal:   'bg-green-500',
     Warning:  'bg-orange-500',
@@ -66,9 +66,19 @@ function CameraCard({ feed, liveSrc = '' }: { feed: CameraFeed; liveSrc?: string
             <Video className="text-gray-600 relative z-10" size={32} />
           </>
         )}
-        <div className="absolute bottom-2 right-2 bg-red-500 text-white text-xs px-2 py-0.5 rounded flex items-center gap-1">
-          <div className="w-1.5 h-1.5 bg-white rounded-full animate-pulse"></div>
-          REC
+
+        {/* Disconnected overlay — shown on the live AI card only */}
+        {camOffline && (
+          <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-2 z-20">
+            <WifiOff className="text-red-400" size={36} />
+            <p className="text-red-400 font-bold text-sm">Camera Offline</p>
+            <p className="text-gray-400 text-xs">Waiting for Pi reconnection…</p>
+          </div>
+        )}
+
+        <div className="absolute bottom-2 right-2 bg-red-500 text-white text-xs px-2 py-0.5 rounded flex items-center gap-1 z-10">
+          <div className={`w-1.5 h-1.5 rounded-full ${camOffline ? 'bg-gray-400' : 'bg-white animate-pulse'}`}></div>
+          {camOffline ? 'OFF' : 'REC'}
         </div>
       </div>
 
@@ -100,6 +110,28 @@ export function LiveSurveillance() {
   const { latest, connected } = useCrowdMetrics();
   const [feeds, setFeeds] = useState<CameraFeed[]>(staticFeeds);
   const streamSrc = 'http://localhost:8000/api/v1/stream/mjpeg';
+
+  // ── Camera connection watchdog ────────────────────────────────
+  const [camConnected, setCamConnected]   = useState(true);
+  const [lastFrameAgo, setLastFrameAgo]   = useState<number | null>(null);
+  const [disconnectedAt, setDisconnectedAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const res  = await fetch('http://localhost:8000/api/v1/camera/connection');
+        const data = await res.json();
+        setCamConnected(data.connected);
+        setLastFrameAgo(data.last_frame_ago_sec);
+        setDisconnectedAt(data.disconnected_at);
+      } catch {
+        setCamConnected(false);
+      }
+    };
+    check();
+    const id = setInterval(check, 5000);   // poll every 5 s
+    return () => clearInterval(id);
+  }, []);
 
   // Slot 0 (id=1) is the AI-powered live camera card
   const liveCard: CameraFeed = {
@@ -137,6 +169,22 @@ export function LiveSurveillance() {
 
   return (
     <div className="bg-[#111827] rounded-xl p-6 border border-gray-800">
+      {/* ── Camera disconnect banner ── */}
+      {!camConnected && (
+        <div className="flex items-center gap-3 mb-4 px-4 py-3 bg-red-500/10 border border-red-500/40 rounded-lg animate-pulse">
+          <WifiOff className="text-red-400 shrink-0" size={18} />
+          <div>
+            <p className="text-red-400 font-bold text-sm">Camera Disconnected</p>
+            <p className="text-red-300 text-xs">
+              No frames received
+              {lastFrameAgo !== null ? ` — last seen ${lastFrameAgo}s ago` : ''}
+              {disconnectedAt ? ` · Detected at ${new Date(disconnectedAt * 1000).toLocaleTimeString()}` : ''}
+              {' '}· System detects loss within 15 s
+            </p>
+          </div>
+        </div>
+      )}
+
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-purple-500/10 rounded-lg">
@@ -144,10 +192,15 @@ export function LiveSurveillance() {
           </div>
           <div>
             <h2 className="text-xl font-bold text-white">Live Surveillance Matrix</h2>
-            {connected && (
+            {camConnected ? (
               <p className="text-xs text-green-400 flex items-center gap-1 mt-0.5">
                 <span className="w-1.5 h-1.5 bg-green-400 rounded-full animate-pulse" />
                 AI feed active — {latest?.peoplePred ?? 0} people detected
+              </p>
+            ) : (
+              <p className="text-xs text-red-400 flex items-center gap-1 mt-0.5">
+                <span className="w-1.5 h-1.5 bg-red-400 rounded-full" />
+                Camera offline
               </p>
             )}
           </div>
@@ -167,7 +220,7 @@ export function LiveSurveillance() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {allFeeds.map(feed => (
           <div key={feed.id} className={feed.id === 1 ? 'md:col-span-2 lg:col-span-3' : ''}>
-            <CameraCard feed={feed} liveSrc={feed.id === 1 ? streamSrc : ''} />
+            <CameraCard feed={feed} liveSrc={feed.id === 1 ? streamSrc : ''} camOffline={feed.id === 1 ? !camConnected : false} />
           </div>
         ))}
       </div>
